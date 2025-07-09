@@ -28,6 +28,7 @@ async function run() {
     const db = client.db("addMealsDB");
     const addMealsCollection = db.collection("addMeals");
 
+    // admin information Api
     // ✅ GET: Fetch all meals
     app.get("/addMeals", async (req, res) => {
       try {
@@ -125,6 +126,15 @@ async function run() {
       );
 
       res.send(result);
+    });
+
+    // User Information  api
+    // ✅ GET: Meal by ID
+    app.get("/addMeals/:id", async (req, res) => {
+      const { id } = req.params;
+      const meal = await addMealsCollection.findOne({ _id: new ObjectId(id) });
+      if (meal) res.send(meal);
+      else res.status(404).send({ message: "Meal not found" });
     });
 
     // Confirm connection
