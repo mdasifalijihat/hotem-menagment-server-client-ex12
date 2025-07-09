@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const app = express();
 require("dotenv").config();
-const { MongoClient, ServerApiVersion } = require("mongodb");
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const port = process.env.PORT || 3000;
 
 // Middlewares
@@ -68,6 +68,63 @@ async function run() {
       } catch (err) {
         res.status(500).send({ message: "Failed to add meal", error: err });
       }
+    });
+
+    // DELETE /meals/:id
+    app.delete("/meals/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const result = await addMealsCollection.deleteOne({
+          _id: new ObjectId(id),
+        });
+
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ message: "Meal not found" });
+        }
+
+        res.send({ message: "Meal deleted successfully" });
+      } catch (error) {
+        console.error("Delete meal error:", error);
+        res.status(500).send({ message: "Internal Server Error", error });
+      }
+    });
+
+    // GET /meals/:id
+    app.get("/meals/:id", async (req, res) => {
+      const id = req.params.id;
+      const meal = await addMealsCollection.findOne({ _id: new ObjectId(id) });
+      res.send(meal);
+    });
+
+    // put api
+    app.put("/meals/:id", async (req, res) => {
+      const id = req.params.id;
+      const updateData = req.body;
+
+      // Optional: validate updateData here
+
+      const result = await addMealsCollection.updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $set: {
+            title: updateData.title,
+            category: updateData.category,
+            price: updateData.price,
+            ingredients: updateData.ingredients,
+            description: updateData.description,
+            image: updateData.image,
+            postTime: updateData.postTime,
+            distributor: updateData.distributor,
+            email: updateData.email,
+            rating: updateData.rating,
+            likes: updateData.likes,
+            reviews: updateData.reviews,
+            reviews_count: updateData.reviews_count,
+          },
+        }
+      );
+
+      res.send(result);
     });
 
     // Confirm connection
