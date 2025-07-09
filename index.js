@@ -38,7 +38,20 @@ async function run() {
       }
     });
 
+    // get: fetch all meals
+    app.get("/allMeals", async (req, res) => {
+      const sortBy = req.query.sortBy;
+      let sortOptions = {};
 
+      if (sortBy === "likes") {
+        sortOptions = { likes: -1 };
+      } else if (sortBy === "reviews") {
+        sortOptions = { reviews: -1 };
+      }
+
+      const meals = await addMealsCollection.find().sort(sortOptions).toArray();
+      res.send(meals);
+    });
 
     // ✅ POST: Add new meal
     app.post("/addMeals", async (req, res) => {
