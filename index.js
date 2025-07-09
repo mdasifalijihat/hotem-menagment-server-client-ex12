@@ -25,7 +25,38 @@ async function run() {
     // Connect the client to MongoDB
     await client.connect();
 
-    
+    const db = client.db("addMealsDB");
+    const addMealsCollection = db.collection("addMeals");
+
+    // ✅ GET: Fetch all meals
+    app.get("/addMeals", async (req, res) => {
+      try {
+        const meals = await addMealsCollection.find().toArray();
+        res.send(meals);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to fetch meals", error: err });
+      }
+    });
+
+
+
+    // ✅ POST: Add new meal
+    app.post("/addMeals", async (req, res) => {
+      const meal = {
+        ...req.body,
+        rating: 0,
+        likes: 0,
+        reviews_count: 0,
+        price: parseFloat(req.body.price),
+      };
+      try {
+        const result = await addMealsCollection.insertOne(meal);
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to add meal", error: err });
+      }
+    });
+
     // Confirm connection
     await client.db("admin").command({ ping: 1 });
     console.log("✅ Connected to MongoDB!");
