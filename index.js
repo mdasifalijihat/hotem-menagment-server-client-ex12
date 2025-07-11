@@ -4,6 +4,7 @@ const app = express();
 require("dotenv").config();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const port = process.env.PORT || 3000;
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 
 // Middlewares
 app.use(cors());
@@ -28,6 +29,14 @@ async function run() {
     const db = client.db("addMealsDB");
     const addMealsCollection = db.collection("addMeals");
     const usersCollection = db.collection("users");
+    const paymentsCollection = db.collection("payments");
+
+    // 🔶 POST: Save user info from registration
+    app.post("/users", async (req, res) => {
+      const user = req.body;
+      const result = await usersCollection.insertOne(user);
+      res.send(result);
+    });
 
     // admin information Api
     // ✅ GET: Fetch all meals
@@ -138,6 +147,27 @@ async function run() {
       else res.status(404).send({ message: "Meal not found" });
     });
 
+    
+    // ✅ 1. Create Payment Intent
+    app.post("/create-payment-intent", async (req, res) => {
+      const { amount } = req.body;
+
+      if (!amount) return res.status(400).json({ error: "Amount is required" });
+
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount,
+        currency: "usd",
+        payment_method_types: ["card"],
+      });
+
+      res.send({
+        clientSecret: paymentIntent.client_secret,
+      });
+    });
+
+
+
+
     // Confirm connection
     await client.db("admin").command({ ping: 1 });
     console.log("✅ Connected to MongoDB!");
@@ -145,13 +175,6 @@ async function run() {
     console.error("❌ MongoDB connection failed:", error);
   }
 }
-
-// 🔶 POST: Save user info from registration
-app.post("/users", async (req, res) => {
-  const user = req.body;
-  const result = await usersCollection.insertOne(user);
-  res.send(result);
-});
 
 run().catch(console.dir);
 
