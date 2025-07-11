@@ -27,6 +27,7 @@ async function run() {
 
     const db = client.db("addMealsDB");
     const addMealsCollection = db.collection("addMeals");
+    const usersCollection = db.collection("users");
 
     // admin information Api
     // ✅ GET: Fetch all meals
@@ -144,6 +145,13 @@ async function run() {
     console.error("❌ MongoDB connection failed:", error);
   }
 }
+
+// 🔶 POST: Save user info from registration
+app.post("/users", async (req, res) => {
+  const user = req.body;
+  const result = await usersCollection.insertOne(user);
+  res.send(result);
+});
 
 run().catch(console.dir);
 
