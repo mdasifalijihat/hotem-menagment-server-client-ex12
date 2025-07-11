@@ -37,6 +37,16 @@ async function run() {
       const result = await usersCollection.insertOne(user);
       res.send(result);
     });
+    // get api user
+    app.get("/users", async (req, res) => {
+      const email = req.query.email;
+      if (!email) return res.status(400).send({ error: "Email is required" });
+
+      const user = await usersCollection.findOne({ email });
+      if (!user) return res.status(404).send({ error: "User not found" });
+
+      res.send(user);
+    });
 
     // admin information Api
     // ✅ GET: Fetch all meals
@@ -147,7 +157,6 @@ async function run() {
       else res.status(404).send({ message: "Meal not found" });
     });
 
-    
     // ✅ 1. Create Payment Intent
     app.post("/create-payment-intent", async (req, res) => {
       const { amount } = req.body;
@@ -165,8 +174,24 @@ async function run() {
       });
     });
 
+    // ✅ 2. Record Payment Info
+    app.post("/payments", async (req, res) => {
+      const payment = req.body;
+      const result = await paymentsCollection.insertOne(payment);
+      res.send(result);
+    });
 
+    // ✅ 3. Get Payment History by Email
+    app.get("/payments", async (req, res) => {
+      const email = req.query.email;
+      if (!email) return res.status(400).json({ error: "Email required" });
 
+      const result = await paymentsCollection
+        .find({ email })
+        .sort({ date: -1 }) // latest first
+        .toArray();
+      res.send(result);
+    });
 
     // Confirm connection
     await client.db("admin").command({ ping: 1 });
