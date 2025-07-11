@@ -38,14 +38,34 @@ async function run() {
       res.send(result);
     });
     // get api user
-    app.get("/users", async (req, res) => {
-      const email = req.query.email;
-      if (!email) return res.status(400).send({ error: "Email is required" });
-
-      const user = await usersCollection.findOne({ email });
-      if (!user) return res.status(404).send({ error: "User not found" });
-
+    app.get("/users/:email", async (req, res) => {
+      const email = req.params.email;
+      const query = { email };
+      const user = await usersCollection.findOne(query);
+      if (!user) {
+        return res.status(404).send({ message: "User not found" });
+      }
       res.send(user);
+    });
+
+    // Update user info by email
+    app.patch("/users/:email", async (req, res) => {
+      const email = req.params.email;
+      const updateData = req.body;
+      try {
+        const filter = { email };
+        const updateDoc = { $set: updateData };
+        const result = await usersCollection.updateOne(filter, updateDoc);
+
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ message: "User not found" });
+        }
+
+        res.send({ message: "User updated successfully", result });
+      } catch (error) {
+        console.error("Update error:", error);
+        res.status(500).send({ error: "Internal Server Error" });
+      }
     });
 
     // admin information Api
