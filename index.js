@@ -68,6 +68,38 @@ async function run() {
       }
     });
 
+    // GET: /subscribed-users?search=asif
+    app.get("/subscribed-users", async (req, res) => {
+      try {
+        const search = req.query.search || "";
+        // Step 1: Get all payments
+        const payments = await paymentsCollection.find().toArray();
+        const paidEmails = payments.map((p) => p.email);
+        const emailToPackage = {};
+        payments.forEach((p) => {
+          emailToPackage[p.email] = p.package || "N/A";
+        });
+        // Step 2: Search paid users by name or email
+        const query = {
+          email: { $in: paidEmails },
+          $or: [
+            { name: { $regex: search, $options: "i" } },
+            { email: { $regex: search, $options: "i" } },
+          ],
+        };
+        const users = await usersCollection.find(query).toArray();
+        // Step 3: Add package info to users
+        const usersWithPackage = users.map((user) => ({
+          ...user,
+          package: emailToPackage[user.email] || "N/A",
+        }));
+
+        res.send(usersWithPackage);
+      } catch (err) {
+        res.status(500).send({ error: "Failed to load subscribed users" });
+      }
+    });
+
     // admin information Api
     // ✅ GET: Fetch all meals
     app.get("/addMeals", async (req, res) => {
