@@ -30,6 +30,8 @@ async function run() {
     const addMealsCollection = db.collection("addMeals");
     const usersCollection = db.collection("users");
     const paymentsCollection = db.collection("payments");
+    const mealRequestsCollection = db.collection("mealRequests");
+    const reviewsCollection = db.collection("reviews");
 
     // 🔶 POST: Save user info from registration
     app.post("/users", async (req, res) => {
@@ -132,6 +134,7 @@ async function run() {
         ...req.body,
         rating: 0,
         likes: 0,
+        likedUsers: [],
         reviews_count: 0,
         price: parseFloat(req.body.price),
       };
@@ -198,6 +201,112 @@ async function run() {
       );
 
       res.send(result);
+    });
+
+    // PATCH /meals/:id/like
+    app.patch("/meals/:id/like", async (req, res) => {
+      const mealId = req.params.id;
+      const { email } = req.body;
+
+      try {
+        const meal = await addMealsCollection.findOne({
+          _id: new ObjectId(mealId),
+        });
+
+        if (!meal) {
+          return res.status(404).send({ message: "Meal not found" });
+        }
+        const likedUsers = meal.likedUsers || [];
+
+        if (likedUsers.includes(email)) {
+          return res
+            .status(409)
+            .send({ message: "User has already liked this meal" });
+        }
+
+        const updateDoc = {
+          $inc: { likes: 1 },
+          $addToSet: { likedUsers: email },
+        };
+
+        await addMealsCollection.updateOne(
+          { _id: new ObjectId(mealId) },
+          updateDoc
+        );
+
+        res.send({ message: "Meal liked successfully" });
+      } catch (error) {
+        console.error("Like failed:", error);
+        res.status(500).send({ message: "Internal Server Error" });
+      }
+    });
+
+    // post meal
+    app.post("/meal-requests", async (req, res) => {
+      const request = req.body;
+
+      try {
+        const result = await mealRequestsCollection.insertOne({
+          ...request,
+          status: "pending",
+          requestedAt: new Date(),
+        });
+
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ error: "Failed to save meal request" });
+      }
+    });
+
+    app.get("/meals/:id/reviews", async (req, res) => {
+      const { id } = req.params;
+
+      try {
+        const result = await reviewsCollection
+          .find({ mealId: id })
+          .sort({ postedAt: -1 })
+          .toArray();
+
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ error: "Failed to fetch reviews" });
+      }
+    });
+
+    app.post("/meals/:id/reviews", async (req, res) => {
+      const { id } = req.params;
+      const review = req.body;
+
+      try {
+        const result = await reviewsCollection.insertOne({
+          ...review,
+          mealId: id,
+          postedAt: new Date(),
+        });
+
+        const allReviews = await reviewsCollection
+          .find({ mealId: id })
+          .toArray();
+        const totalRatings = allReviews.reduce(
+          (sum, r) => sum + (r.rating || 0),
+          0
+        );
+        const avgRating =
+          allReviews.length > 0 ? totalRatings / allReviews.length : 0;
+
+        // Optional: Update review count in meal
+        await addMealsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          {
+            $inc: { reviews_count: 1 },
+            $set: { rating: avgRating },
+          }
+        );
+
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ error: "Failed to post review" });
+      }
     });
 
     // User Information  api
