@@ -309,6 +309,35 @@ async function run() {
       }
     });
 
+    // my reviews route
+    app.get("/my-reviews", async (req, res) => {
+      const email = req.query.email;
+      if (!email) return res.status(400).send({ error: "Email required" });
+
+      try {
+        const reviews = await reviewsCollection
+          .find({ userEmail: email })
+          .sort({ postedAt: -1 })
+          .toArray();
+        res.send(reviews);
+      } catch (err) {
+        res.status(500).send({ error: "Failed to fetch user reviews" });
+      }
+    });
+
+    // deleted api
+    app.delete("/reviews/:id", async (req, res) => {
+      const id = req.params.id;
+      try {
+        const result = await reviewsCollection.deleteOne({
+          _id: new ObjectId(id),
+        });
+        res.send({ success: true, message: "Review deleted" });
+      } catch (err) {
+        res.status(500).send({ error: "Failed to delete review" });
+      }
+    });
+
     // User Information  api
     // ✅ GET: Meal by ID
     app.get("/addMeals/:id", async (req, res) => {
