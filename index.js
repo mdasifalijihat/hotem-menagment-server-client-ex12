@@ -354,6 +354,108 @@ async function run() {
       res.send(result);
     });
 
+    // GET: fetch all meals (only selected fields)
+    app.get("/allMeals", async (req, res) => {
+      const sortBy = req.query.sortBy;
+      let sortOptions = {};
+
+      if (sortBy === "likes") {
+        sortOptions = { likes: -1 };
+      } else if (sortBy === "reviews") {
+        sortOptions = { reviews_count: -1 };
+      }
+
+      try {
+        const meals = await addMealsCollection
+          .find(
+            {},
+            { projection: { title: 1, likes: 1, reviews_count: 1, rating: 1 } }
+          )
+          .sort(sortOptions)
+          .toArray();
+
+        res.send(meals);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to fetch meals", error: err });
+      }
+    });
+
+    // DELETE /meals/:id
+    app.delete("/meals/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const result = await addMealsCollection.deleteOne({
+          _id: new ObjectId(id),
+        });
+
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ message: "Meal not found" });
+        }
+
+        res.send({ message: "Meal deleted successfully" });
+      } catch (error) {
+        console.error("Delete meal error:", error);
+        res.status(500).send({ message: "Internal Server Error", error });
+      }
+    });
+    // rewuested meals
+
+    app.get("/requested-meals", async (req, res) => {
+      const email = req.query.email;
+
+      const filter = email ? { userEmail: email } : {};
+
+      try {
+        const result = await mealRequestsCollection
+          .find(filter)
+          .sort({ requestedAt: -1 })
+          .toArray();
+
+        res.send({ success: true, data: result });
+      } catch (err) {
+        console.error("Failed to fetch meal requests:", err);
+        res.status(500).send({ success: false, error: "Server error" });
+      }
+    });
+
+    app.get("/requested-meals", async (req, res) => {
+      try {
+        const result = await mealRequestsCollection
+          .find()
+          .sort({ requestedAt: -1 })
+          .toArray();
+
+        res.send({ success: true, data: result });
+      } catch (err) {
+        console.error("Failed to fetch meal requests:", err);
+        res.status(500).send({ success: false, error: "Server error" });
+      }
+    });
+
+    app.patch("/requested-meals/serve/:id", async (req, res) => {
+      const { id } = req.params;
+
+      try {
+        const result = await mealRequestsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { status: "delivered", servedAt: new Date() } }
+        );
+
+        if (result.modifiedCount === 0) {
+          return res
+            .status(404)
+            .send({ success: false, message: "Request not found" });
+        }
+
+        res.send({ success: true, message: "Meal marked as delivered" });
+      } catch (err) {
+        console.error("Serve meal failed:", err);
+        res
+          .status(500)
+          .send({ success: false, error: "Internal server error" });
+      }
+    });
+
     // Confirm connection
     await client.db("admin").command({ ping: 1 });
     console.log("✅ Connected to MongoDB!");
