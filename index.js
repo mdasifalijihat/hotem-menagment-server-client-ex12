@@ -5,6 +5,8 @@ require("dotenv").config();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const port = process.env.PORT || 3000;
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+const bcrypt = require("bcrypt");
+const jwt = require("jsonwebtoken");
 
 // Middlewares
 app.use(cors());
@@ -33,6 +35,77 @@ async function run() {
     const mealRequestsCollection = db.collection("mealRequests");
     const reviewsCollection = db.collection("reviews");
     const upcomingMealsCollection = db.collection("upcomingMeals");
+    const adminCollection = db.collection("admins");
+
+    // middleware to verify admin token
+    const verifyAdmin = (req, res, next) => {
+      const authHeader = req.headers.authorization;
+      if (!authHeader) return res.status(403).send("Unauthorized");
+      const token = authHeader.split(" ")[1];
+
+      jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
+        if (err) return res.status(403).send("Invalid Token");
+        req.admin = decoded;
+        next();
+      });
+    };
+    // Admin Login with Email & Password
+    app.post("/admin-login", async (req, res) => {
+      const { email, password } = req.body;
+     
+      if (
+        email === process.env.ADMIN_EMAIL &&
+        password === process.env.ADMIN_PASSWORD
+      ) {
+        const token = jwt.sign({ email }, process.env.JWT_SECRET, {
+          expiresIn: "1d",
+        });
+        return res.send({ token });
+      }
+      
+      const isAdmin = await adminCollection.findOne({ email });
+
+      if (!isAdmin) {
+        return res.status(403).send("Unauthorized: Not an admin");
+      }
+     
+      const token = jwt.sign({ email }, process.env.JWT_SECRET, {
+        expiresIn: "1d",
+      });
+      res.send({ token });
+    });  
+
+    app.patch("/make-admin", verifyAdmin, async (req, res) => {
+      try {
+        const { email } = req.body;
+        if (!email) {
+          return res.status(400).send({ message: "Email is required" });
+        }
+
+        // Delete all existing admins (remove all old admins)
+        await adminCollection.deleteMany({});
+
+        // Insert new admin
+        const result = await adminCollection.insertOne({ email });
+
+        res.send({ message: "Admin replaced successfully", result });
+      } catch (error) {
+        console.error("Error in /make-admin:", error);
+        res.status(500).send({ message: "Internal Server Error" });
+      }
+    });
+
+    ///change-password
+    app.patch("/change-password", verifyAdmin, async (req, res) => {
+      const { email, newPassword } = req.body;
+      const hashed = await bcrypt.hash(newPassword, 10);
+      const result = await usersCollection.updateOne(
+        { email },
+        { $set: { password: hashed } },
+        { upsert: true }
+      );
+      res.send(result);
+    });
 
     // 🔶 POST: Save user info from registration
     app.post("/users", async (req, res) => {
