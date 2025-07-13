@@ -32,6 +32,7 @@ async function run() {
     const paymentsCollection = db.collection("payments");
     const mealRequestsCollection = db.collection("mealRequests");
     const reviewsCollection = db.collection("reviews");
+    const upcomingMealsCollection = db.collection("upcomingMeals");
 
     // 🔶 POST: Save user info from registration
     app.post("/users", async (req, res) => {
@@ -483,6 +484,118 @@ async function run() {
           .status(500)
           .send({ success: false, error: "Internal server error" });
       }
+    });
+
+    // POST: Add Upcoming Meal
+    app.post("/upcoming-meals", async (req, res) => {
+      const meal = {
+        ...req.body,
+        likes: 0,
+        likedUsers: [],
+        rating: 0,
+        reviews_count: 0,
+        createdAt: new Date(),
+      };
+
+      try {
+        const result = await upcomingMealsCollection.insertOne(meal);
+        res.send({ success: true, result });
+      } catch (err) {
+        res
+          .status(500)
+          .send({ success: false, error: "Failed to add upcoming meal" });
+      }
+    });
+
+    // GET: All Upcoming Meals (Sorted by Likes)
+    app.get("/upcoming-meals", async (req, res) => {
+      try {
+        const meals = await upcomingMealsCollection
+          .find()
+          .sort({ likes: -1 })
+          .toArray();
+
+        res.send(meals);
+      } catch (err) {
+        res.status(500).send({ error: "Failed to fetch upcoming meals" });
+      }
+    });
+
+    // PATCH: Like Upcoming Meal
+    app.patch("/upcoming-meals/:id/like", async (req, res) => {
+      const id = req.params.id;
+      const { email } = req.body;
+
+      try {
+        const meal = await upcomingMealsCollection.findOne({
+          _id: new ObjectId(id),
+        });
+        if (!meal) return res.status(404).send({ message: "Meal not found" });
+
+        if (meal.likedUsers?.includes(email)) {
+          return res.status(409).send({ message: "Already liked" });
+        }
+
+        await upcomingMealsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          {
+            $inc: { likes: 1 },
+            $addToSet: { likedUsers: email },
+          }
+        );
+
+        res.send({ success: true, message: "Liked successfully" });
+      } catch (err) {
+        res.status(500).send({ error: "Failed to like meal" });
+      }
+    });
+
+    // PATCH: Publish Meal
+    app.patch("/upcoming-meals/:id/publish", async (req, res) => {
+      const id = req.params.id;
+
+      try {
+        const meal = await upcomingMealsCollection.findOne({
+          _id: new ObjectId(id),
+        });
+        if (!meal) return res.status(404).send({ message: "Meal not found" });
+
+        // Insert into addMeals collection
+        await addMealsCollection.insertOne(meal);
+
+        // Delete from upcomingMeals collection
+        await upcomingMealsCollection.deleteOne({ _id: new ObjectId(id) });
+
+        res.send({ success: true, message: "Meal published successfully" });
+      } catch (err) {
+        res.status(500).send({ error: "Failed to publish meal" });
+      }
+    });
+
+    // PATCH /upcoming-meals/:id/like
+
+    app.patch("/upcoming-meals/:id/like", async (req, res) => {
+      const { id } = req.params;
+      const { email } = req.body;
+
+      const meal = await upcomingMealsCollection.findOne({
+        _id: new ObjectId(id),
+      });
+
+      if (!meal) return res.status(404).send({ message: "Meal not found" });
+      if (meal.likedUsers?.includes(email)) {
+        return res.status(409).send({ message: "Already liked" });
+      }
+
+      await upcomingMealsCollection.updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $inc: { likes: 1 },
+          $addToSet: { likedUsers: email },
+        }
+      );
+
+      res.send({ success: true });
     });
 
     // Confirm connection
