@@ -580,7 +580,7 @@ async function run() {
       }
     });
     // GET all requests
-    app.get("/requested-meals", async (req, res) => {
+    app.get("/requested-meals-admin", async (req, res) => {
       try {
         const data = await mealRequestsCollection.find().toArray();
         res.send({ data });
@@ -589,6 +589,24 @@ async function run() {
         res.status(500).send({ error: "Failed to fetch requested meals" });
       }
     });
+
+    // requested meals user 
+    app.get("/requested-meals", async (req, res) => {
+      try {
+        const email = req.query.email;
+
+        const query = email ? { userEmail: email } : {};
+
+        const result = await mealRequestsCollection.find(query).toArray();
+
+        res.send({ data: result });
+      } catch (error) {
+        res
+          .status(500)
+          .send({ message: "Failed to fetch requested meals", error });
+      }
+    });
+
     // rewuested meals
     app.patch("/requested-meals/serve/:id", async (req, res) => {
       const { id } = req.params;
