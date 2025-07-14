@@ -52,28 +52,25 @@ async function run() {
     // Admin Login with Email & Password
     app.post("/admin-login", async (req, res) => {
       const { email, password } = req.body;
-     
-      if (
-        email === process.env.ADMIN_EMAIL &&
-        password === process.env.ADMIN_PASSWORD
-      ) {
+
+      if (email && password) {
         const token = jwt.sign({ email }, process.env.JWT_SECRET, {
           expiresIn: "1d",
         });
         return res.send({ token });
       }
-      
+
       const isAdmin = await adminCollection.findOne({ email });
 
       if (!isAdmin) {
         return res.status(403).send("Unauthorized: Not an admin");
       }
-     
+
       const token = jwt.sign({ email }, process.env.JWT_SECRET, {
         expiresIn: "1d",
       });
       res.send({ token });
-    });  
+    });
 
     app.patch("/make-admin", verifyAdmin, async (req, res) => {
       try {
@@ -501,43 +498,19 @@ async function run() {
         res.status(500).send({ message: "Internal Server Error", error });
       }
     });
+    // GET all requests
+    app.get("/requested-meals", async (req, res) => {
+      try {
+        const data = await mealRequestsCollection.find().toArray();
+        res.send({ data });
+      } catch (err) {
+        console.error(err);
+        res.status(500).send({ error: "Failed to fetch requested meals" });
+      }
+    });
     // rewuested meals
-
-    app.get("/requested-meals", async (req, res) => {
-      const email = req.query.email;
-
-      const filter = email ? { userEmail: email } : {};
-
-      try {
-        const result = await mealRequestsCollection
-          .find(filter)
-          .sort({ requestedAt: -1 })
-          .toArray();
-
-        res.send({ success: true, data: result });
-      } catch (err) {
-        console.error("Failed to fetch meal requests:", err);
-        res.status(500).send({ success: false, error: "Server error" });
-      }
-    });
-
-    app.get("/requested-meals", async (req, res) => {
-      try {
-        const result = await mealRequestsCollection
-          .find()
-          .sort({ requestedAt: -1 })
-          .toArray();
-
-        res.send({ success: true, data: result });
-      } catch (err) {
-        console.error("Failed to fetch meal requests:", err);
-        res.status(500).send({ success: false, error: "Server error" });
-      }
-    });
-
     app.patch("/requested-meals/serve/:id", async (req, res) => {
-      const { id } = req.params;
-
+       const { id } = req.params;
       try {
         const result = await mealRequestsCollection.updateOne(
           { _id: new ObjectId(id) },
@@ -593,35 +566,7 @@ async function run() {
         res.status(500).send({ error: "Failed to fetch upcoming meals" });
       }
     });
-
-    // PATCH: Like Upcoming Meal
-    app.patch("/upcoming-meals/:id/like", async (req, res) => {
-      const id = req.params.id;
-      const { email } = req.body;
-
-      try {
-        const meal = await upcomingMealsCollection.findOne({
-          _id: new ObjectId(id),
-        });
-        if (!meal) return res.status(404).send({ message: "Meal not found" });
-
-        if (meal.likedUsers?.includes(email)) {
-          return res.status(409).send({ message: "Already liked" });
-        }
-
-        await upcomingMealsCollection.updateOne(
-          { _id: new ObjectId(id) },
-          {
-            $inc: { likes: 1 },
-            $addToSet: { likedUsers: email },
-          }
-        );
-
-        res.send({ success: true, message: "Liked successfully" });
-      } catch (err) {
-        res.status(500).send({ error: "Failed to like meal" });
-      }
-    });
+ 
 
     // PATCH: Publish Meal
     app.patch("/upcoming-meals/:id/publish", async (req, res) => {
@@ -644,31 +589,96 @@ async function run() {
         res.status(500).send({ error: "Failed to publish meal" });
       }
     });
-
-    // PATCH /upcoming-meals/:id/like
-
+ 
     app.patch("/upcoming-meals/:id/like", async (req, res) => {
       const { id } = req.params;
       const { email } = req.body;
 
-      const meal = await upcomingMealsCollection.findOne({
-        _id: new ObjectId(id),
-      });
+      try {
+        const meal = await upcomingMealsCollection.findOne({
+          _id: new ObjectId(id),
+        });
 
-      if (!meal) return res.status(404).send({ message: "Meal not found" });
-      if (meal.likedUsers?.includes(email)) {
-        return res.status(409).send({ message: "Already liked" });
-      }
-
-      await upcomingMealsCollection.updateOne(
-        { _id: new ObjectId(id) },
-        {
-          $inc: { likes: 1 },
-          $addToSet: { likedUsers: email },
+        if (!meal) {
+          return res.status(404).send({ message: "Meal not found" });
         }
-      );
 
-      res.send({ success: true });
+        if (meal.likedUsers?.includes(email)) {
+          return res.status(409).send({ message: "Already liked" });
+        }
+
+        const updated = await upcomingMealsCollection.findOneAndUpdate(
+          { _id: new ObjectId(id) },
+          {
+            $inc: { likes: 1 },
+            $addToSet: { likedUsers: email },
+          },
+          { returnDocument: "after" } 
+        );
+
+        res.send({
+          success: true,
+          message: "Liked successfully",
+          updatedMeal: updated.value, 
+        });
+      } catch (err) {
+        console.error("Like update failed:", err);
+        res.status(500).send({ error: "Failed to like meal" });
+      }
+    });
+
+    //  admin dashboard all count
+    app.get("/meals/count", async (req, res) => {
+      try {
+        const count = await addMealsCollection.countDocuments();
+        res.send({ count });
+      } catch (error) {
+        console.error("Error counting meals:", error);
+        res.status(500).send({ error: "Failed to count meals" });
+      }
+    });
+    //
+    app.get("/payments/count", async (req, res) => {
+      try {
+        const count = await paymentsCollection.countDocuments();
+        res.send({ count });
+      } catch (error) {
+        res.status(500).send({ error: "Failed to count payments" });
+      }
+    });
+
+    app.get("/users/count", async (req, res) => {
+      try {
+        const count = await usersCollection.countDocuments();
+        res.send({ count });
+      } catch (error) {
+        console.error("Error counting users:", error);
+        res.status(500).send({ error: "Failed to count users" });
+      }
+    });
+
+    app.get("/reviews/count", async (req, res) => {
+      try {
+        const count = await reviewsCollection.countDocuments();
+        res.send({ count });
+      } catch (err) {
+        res.status(500).send({ error: "Failed to count reviews" });
+      }
+    });
+
+    app.get("/meal-requests/count", async (req, res) => {
+      try {
+        const count = await mealRequestsCollection.countDocuments();
+        res.send({ count });
+      } catch (error) { 
+        console.error("Error counting meal requests:", error);
+        res.status(500).send({ error: "Failed to count meal requests" });
+      }
+    });
+ 
+    app.get("/upcoming-meals/count", async (req, res) => { 
+      const count = await upcomingMealsCollection.countDocuments();
+      res.send({ count });
     });
 
     // Confirm connection
