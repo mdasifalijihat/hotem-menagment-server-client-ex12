@@ -184,19 +184,87 @@ async function run() {
       }
     });
 
-    // get: fetch all meals
-    app.get("/allMeals", async (req, res) => {
-      const sortBy = req.query.sortBy;
-      let sortOptions = {};
+    // // get: fetch all meals
+    app.get("/banners/meals", async (req, res) => {
+      const { sortBy, search, category } = req.query;
 
-      if (sortBy === "likes") {
-        sortOptions = { likes: -1 };
-      } else if (sortBy === "reviews") {
-        sortOptions = { reviews: -1 };
+      let sortOptions = {};
+      if (sortBy === "likes") sortOptions = { likes: -1 };
+      else if (sortBy === "reviews") sortOptions = { reviews_count: -1 };
+
+      let filter = {};
+
+      if (search) {
+        filter.title = { $regex: search, $options: "i" };
       }
 
-      const meals = await addMealsCollection.find().sort(sortOptions).toArray();
-      res.send(meals);
+      if (category && category !== "all") {
+        filter.category = category;
+      }
+
+      try {
+        const meals = await addMealsCollection
+          .find(filter)
+          .sort(sortOptions)
+          .toArray();
+
+        res.send(meals);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to fetch meals", error: err });
+      }
+    });
+
+    // 2. Get top rated meals (sorted by rating, limit 6)
+    app.get("/top-rated-meals", async (req, res) => {
+      try {
+        const meals = await addMealsCollection
+          .find({})
+          .sort({ rating: -1 })
+          .limit(6)
+          .toArray();
+        res.send(meals);
+      } catch (err) {
+        res
+          .status(500)
+          .send({ message: "Failed to fetch top-rated meals", error: err });
+      }
+    });
+
+    // 3. Get featured distributors (top 4 distributors by number of meals added)
+    app.get("/featured-distributors", async (req, res) => {
+      try {
+        const distributors = await addMealsCollection
+          .aggregate([
+            { $group: { _id: "$distributor", count: { $sum: 1 } } },
+            { $sort: { count: -1 } },
+            { $limit: 4 },
+            { $project: { _id: 0, distributor: "$_id", mealsCount: "$count" } },
+          ])
+          .toArray();
+
+        res.send(distributors);
+      } catch (err) {
+        res
+          .status(500)
+          .send({ message: "Failed to fetch distributors", error: err });
+      }
+    });
+
+    // GET /popular-meals - return top 10 meals sorted by likes descending
+    app.get("/popular-meals", async (req, res) => {
+      try {
+        // Fetch top 10 meals sorted by likes descending
+        const popularMeals = await addMealsCollection
+          .find({})
+          .sort({ likes: -1 })
+          .limit(10)
+          .toArray();
+
+        res.send(popularMeals);
+      } catch (error) {
+        console.error("Failed to fetch popular meals:", error);
+        res.status(500).send({ error: "Failed to fetch popular meals" });
+      }
     });
 
     // ✅ POST: Add new meal
@@ -380,6 +448,19 @@ async function run() {
       }
     });
 
+    // Example route in Express.js
+    app.get("/meal-of-the-day", async (req, res) => {
+      try {
+        const meal = await addMealsCollection
+          .aggregate([{ $sample: { size: 1 } }])
+          .toArray();
+
+        res.send(meal[0]); // return one random meal
+      } catch (err) {
+        res.status(500).send({ error: "Failed to fetch Meal of the Day" });
+      }
+    });
+
     // my reviews route
     app.get("/my-reviews", async (req, res) => {
       const email = req.query.email;
@@ -510,7 +591,7 @@ async function run() {
     });
     // rewuested meals
     app.patch("/requested-meals/serve/:id", async (req, res) => {
-       const { id } = req.params;
+      const { id } = req.params;
       try {
         const result = await mealRequestsCollection.updateOne(
           { _id: new ObjectId(id) },
@@ -566,7 +647,6 @@ async function run() {
         res.status(500).send({ error: "Failed to fetch upcoming meals" });
       }
     });
- 
 
     // PATCH: Publish Meal
     app.patch("/upcoming-meals/:id/publish", async (req, res) => {
@@ -589,7 +669,7 @@ async function run() {
         res.status(500).send({ error: "Failed to publish meal" });
       }
     });
- 
+
     app.patch("/upcoming-meals/:id/like", async (req, res) => {
       const { id } = req.params;
       const { email } = req.body;
@@ -613,13 +693,13 @@ async function run() {
             $inc: { likes: 1 },
             $addToSet: { likedUsers: email },
           },
-          { returnDocument: "after" } 
+          { returnDocument: "after" }
         );
 
         res.send({
           success: true,
           message: "Liked successfully",
-          updatedMeal: updated.value, 
+          updatedMeal: updated.value,
         });
       } catch (err) {
         console.error("Like update failed:", err);
@@ -670,13 +750,13 @@ async function run() {
       try {
         const count = await mealRequestsCollection.countDocuments();
         res.send({ count });
-      } catch (error) { 
+      } catch (error) {
         console.error("Error counting meal requests:", error);
         res.status(500).send({ error: "Failed to count meal requests" });
       }
     });
- 
-    app.get("/upcoming-meals/count", async (req, res) => { 
+
+    app.get("/upcoming-meals/count", async (req, res) => {
       const count = await upcomingMealsCollection.countDocuments();
       res.send({ count });
     });
