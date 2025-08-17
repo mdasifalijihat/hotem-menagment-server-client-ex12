@@ -414,7 +414,7 @@ async function run() {
             message: `Your meal request for "${
               request.mealTitle || "a meal"
             }" has been received.`,
-            link: "/dashboard/requested-meals",
+            link: "/dashboard/requestedMeals",
             meta: { requestId: result.insertedId, mealId: request.mealId },
           });
         } catch (e) {
@@ -558,7 +558,7 @@ async function run() {
           message: `Payment successful: ${payment.package || "Package"} ($${
             payment.amount || ""
           })`,
-          link: "/dashboard/payment-history",
+          link: "/dashboard/paymentHistory",
           meta: {
             paymentId: result.insertedId,
             package: payment.package,
@@ -678,7 +678,7 @@ async function run() {
             message: `Your meal "${
               requestDoc.mealTitle || "requested meal"
             }" has been served.`,
-            link: "/dashboard/requested-meals",
+            link: "/dashboard/requestedMeals",
             meta: { requestId: id, mealId: requestDoc.mealId },
           });
         } catch (e) {
@@ -858,7 +858,7 @@ async function run() {
                 : `Your meal request for "${
                     requestDoc.mealTitle || "a meal"
                   }" has been rejected.`,
-            link: "/dashboard/requested-meals",
+            link: "/dashboard/requestedMeals",
             meta: { requestId: id, status },
           });
         } catch (e) {
