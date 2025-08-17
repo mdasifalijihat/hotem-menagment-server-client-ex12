@@ -5,9 +5,7 @@ require("dotenv").config();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const port = process.env.PORT || 3000;
 // const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
-const stripe = require("stripe")(
-  `sk_test_51Rjh7i04lLLa6OZyHaU3UhSzRJemrXXRyPhnuU9WTbcmyRZIcEwHmGF4fTkYC2D3zc8hMa1u3brrG5QuWqAzBRh500z1Iou3MX`
-);
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
