@@ -4,7 +4,10 @@ const app = express();
 require("dotenv").config();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const port = process.env.PORT || 3000;
-const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+// const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+const stripe = require("stripe")(
+  `sk_test_51Rjh7i04lLLa6OZyHaU3UhSzRJemrXXRyPhnuU9WTbcmyRZIcEwHmGF4fTkYC2D3zc8hMa1u3brrG5QuWqAzBRh500z1Iou3MX`
+);
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
@@ -26,7 +29,7 @@ const client = new MongoClient(uri, {
 async function run() {
   try {
     // Connect the client to MongoDB
-    await client.connect();
+    // await client.connect();
 
     const db = client.db("addMealsDB");
     const addMealsCollection = db.collection("addMeals");
@@ -36,6 +39,7 @@ async function run() {
     const reviewsCollection = db.collection("reviews");
     const upcomingMealsCollection = db.collection("upcomingMeals");
     const adminCollection = db.collection("admins");
+    const notificationsCollection = db.collection("notifications");
 
     // middleware to verify admin token
     const verifyAdmin = (req, res, next) => {
@@ -110,12 +114,19 @@ async function run() {
       const result = await usersCollection.insertOne(user);
       res.send(result);
     });
+    // Count all users
+    app.get("/users/count", async (req, res) => {
+      const count = await usersCollection.estimatedDocumentCount();
+      res.json({ success: true, count });
+    });
+
     // get api user
     app.get("/users/:email", async (req, res) => {
       const email = req.params.email;
       const query = { email };
       const user = await usersCollection.findOne(query);
       if (!user) {
+        console.log("❌ Not found:", email); // add this
         return res.status(404).send({ message: "User not found" });
       }
       res.send(user);
@@ -303,6 +314,11 @@ async function run() {
         res.status(500).send({ message: "Internal Server Error", error });
       }
     });
+    // Count all meals
+    app.get("/meals/count", async (req, res) => {
+      const count = await addMealsCollection.estimatedDocumentCount();
+      res.send({ count });
+    });
 
     // GET /meals/:id
     app.get("/meals/:id", async (req, res) => {
@@ -390,6 +406,20 @@ async function run() {
           status: "pending",
           requestedAt: new Date(),
         });
+        // 🔔 Notify user (request received)
+        try {
+          await createNotification({
+            email: request.userEmail,
+            type: "request",
+            message: `Your meal request for "${
+              request.mealTitle || "a meal"
+            }" has been received.`,
+            link: "/dashboard/requested-meals",
+            meta: { requestId: result.insertedId, mealId: request.mealId },
+          });
+        } catch (e) {
+          console.error("Notification (request created) failed:", e);
+        }
 
         res.send(result);
       } catch (err) {
@@ -520,6 +550,24 @@ async function run() {
     app.post("/payments", async (req, res) => {
       const payment = req.body;
       const result = await paymentsCollection.insertOne(payment);
+      // 🔔 Notify user about successful payment
+      try {
+        await createNotification({
+          email: payment.email,
+          type: "payment",
+          message: `Payment successful: ${payment.package || "Package"} ($${
+            payment.amount || ""
+          })`,
+          link: "/dashboard/payment-history",
+          meta: {
+            paymentId: result.insertedId,
+            package: payment.package,
+            amount: payment.amount,
+          },
+        });
+      } catch (e) {
+        console.error("Notification (payment) failed:", e);
+      }
       res.send(result);
     });
 
@@ -590,7 +638,7 @@ async function run() {
       }
     });
 
-    // requested meals user 
+    // requested meals user
     app.get("/requested-meals", async (req, res) => {
       try {
         const email = req.query.email;
@@ -620,6 +668,21 @@ async function run() {
           return res
             .status(404)
             .send({ success: false, message: "Request not found" });
+        }
+
+        // 🔔 Notify user (served)
+        try {
+          await createNotification({
+            email: requestDoc.userEmail,
+            type: "served",
+            message: `Your meal "${
+              requestDoc.mealTitle || "requested meal"
+            }" has been served.`,
+            link: "/dashboard/requested-meals",
+            meta: { requestId: id, mealId: requestDoc.mealId },
+          });
+        } catch (e) {
+          console.error("Notification (served) failed:", e);
         }
 
         res.send({ success: true, message: "Meal marked as delivered" });
@@ -726,15 +789,7 @@ async function run() {
     });
 
     //  admin dashboard all count
-    app.get("/meals/count", async (req, res) => {
-      try {
-        const count = await addMealsCollection.countDocuments();
-        res.send({ count });
-      } catch (error) {
-        console.error("Error counting meals:", error);
-        res.status(500).send({ error: "Failed to count meals" });
-      }
-    });
+
     //
     app.get("/payments/count", async (req, res) => {
       try {
@@ -742,16 +797,6 @@ async function run() {
         res.send({ count });
       } catch (error) {
         res.status(500).send({ error: "Failed to count payments" });
-      }
-    });
-
-    app.get("/users/count", async (req, res) => {
-      try {
-        const count = await usersCollection.countDocuments();
-        res.send({ count });
-      } catch (error) {
-        console.error("Error counting users:", error);
-        res.status(500).send({ error: "Failed to count users" });
       }
     });
 
@@ -779,11 +824,144 @@ async function run() {
       res.send({ count });
     });
 
+    // PATCH /meal-requests/:id/status  { status: "approved" | "rejected" }
+    app.patch("/meal-requests/:id/status", async (req, res) => {
+      const { id } = req.params;
+      const { status } = req.body; // approved | rejected
+
+      if (!["approved", "rejected"].includes(status)) {
+        return res.status(400).send({ message: "Invalid status" });
+      }
+
+      try {
+        const requestDoc = await mealRequestsCollection.findOne({
+          _id: new ObjectId(id),
+        });
+        if (!requestDoc)
+          return res.status(404).send({ message: "Request not found" });
+
+        const result = await mealRequestsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { status, updatedAt: new Date() } }
+        );
+
+        // 🔔 Notify user about approval / rejection
+        try {
+          await createNotification({
+            email: requestDoc.userEmail,
+            type: "approval",
+            message:
+              status === "approved"
+                ? `Your meal request for "${
+                    requestDoc.mealTitle || "a meal"
+                  }" has been approved.`
+                : `Your meal request for "${
+                    requestDoc.mealTitle || "a meal"
+                  }" has been rejected.`,
+            link: "/dashboard/requested-meals",
+            meta: { requestId: id, status },
+          });
+        } catch (e) {
+          console.error("Notification (approval) failed:", e);
+        }
+
+        res.send({ success: true, result });
+      } catch (err) {
+        res.status(500).send({ message: "Failed to update status", err });
+      }
+    });
+
+    // notifacations
+    // Fast helper: create one notification
+    const createNotification = async ({
+      email,
+      message,
+      link = "/",
+      type = "general", // payment | request | approval | served | general
+      meta = {},
+    }) => {
+      if (!email || !message) return;
+      await notificationsCollection.insertOne({
+        email,
+        message,
+        link,
+        type,
+        meta,
+        read: false,
+        createdAt: new Date(),
+      });
+    };
+
+    // GET /notifications?email=...&unreadOnly=1&limit=20
+    app.get("/notifications", async (req, res) => {
+      try {
+        const { email, unreadOnly, limit = 30 } = req.query;
+        if (!email)
+          return res.status(400).send({ message: "email is required" });
+
+        const query = { email };
+        if (String(unreadOnly) === "1") query.read = false;
+
+        const docs = await notificationsCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .limit(parseInt(limit))
+          .toArray();
+
+        res.send(docs);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to fetch notifications", err });
+      }
+    });
+    // PATCH /notifications/:id/read  -> mark single as read
+    app.patch("/notifications/:id/read", async (req, res) => {
+      try {
+        const { id } = req.params;
+        const result = await notificationsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { read: true, readAt: new Date() } }
+        );
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to mark as read", err });
+      }
+    });
+
+    // PATCH /notifications/read-all?email=...
+    app.patch("/notifications/read-all", async (req, res) => {
+      try {
+        const { email } = req.query;
+        if (!email)
+          return res.status(400).send({ message: "email is required" });
+
+        const result = await notificationsCollection.updateMany(
+          { email, read: false },
+          { $set: { read: true, readAt: new Date() } }
+        );
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to mark all as read", err });
+      }
+    });
+
+    // (Optional) DELETE /notifications/:id
+    app.delete("/notifications/:id", async (req, res) => {
+      try {
+        const { id } = req.params;
+        const result = await notificationsCollection.deleteOne({
+          _id: new ObjectId(id),
+        });
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to delete notification", err });
+      }
+    });
+
     // Confirm connection
-    await client.db("admin").command({ ping: 1 });
-    console.log("✅ Connected to MongoDB!");
+    // await client.db("admin").command({ ping: 1 });
+    // console.log("✅ Connected to MongoDB!");
   } catch (error) {
-    console.error("❌ MongoDB connection failed:", error);
+    // console.error("❌ MongoDB connection failed:", error);
   }
 }
 
